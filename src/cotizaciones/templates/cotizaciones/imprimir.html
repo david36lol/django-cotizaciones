@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cotización {{ cotizacion.numero }}</title>
+  <style>
+    @page { size: A4; margin: 15mm; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eceff1; color: #1f2933; font: 14px/1.5 system-ui, sans-serif; }
+    main { max-width: 210mm; margin: 24px auto; padding: 15mm; background: #fff; }
+    header { display: flex; justify-content: space-between; gap: 24px; padding-bottom: 16px; border-bottom: 2px solid; }
+    h1 { margin: 0; font-size: 22px; }
+    h2 { margin: 24px 0 8px; font-size: 15px; }
+    p { margin: 0; }
+    .numero { text-align: right; }
+    .estado { font-weight: 600; }
+    .tabla { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px; border-bottom: 1px solid #cbd2d9; text-align: left; vertical-align: top; }
+    .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    tr { break-inside: avoid; }
+    .totales { width: auto; min-width: 45%; margin: 16px 0 0 auto; }
+    .totales tr:last-child > * { font-size: 16px; font-weight: 700; border-bottom: 0; }
+    dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+    dt { font-weight: 600; }
+    dd { margin: 0; }
+    footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #cbd2d9; }
+    @media print { body { background: none; } main { max-width: none; margin: 0; padding: 0; } }
+    @media (max-width: 600px) { main { margin: 0; padding: 16px; } header { flex-direction: column; } .numero { text-align: left; } }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>{{ cotizacion.emisor.nombre }}</h1>
+      {% if cotizacion.emisor.documento %}<p>{{ cotizacion.emisor.documento }}</p>{% endif %}
+      {% if cotizacion.emisor.direccion %}<p>{{ cotizacion.emisor.direccion }}</p>{% endif %}
+      {% if cotizacion.emisor.telefono %}<p>{{ cotizacion.emisor.telefono }}</p>{% endif %}
+      {% if cotizacion.emisor.correo %}<p>{{ cotizacion.emisor.correo }}</p>{% endif %}
+    </div>
+    <div class="numero">
+      <h1>Cotización {{ cotizacion.numero }}</h1>
+      <p>Emitida: {{ cotizacion.fecha_emision|date:"d/m/Y" }}</p>
+      <p>Válida hasta: {{ cotizacion.valida_hasta|date:"d/m/Y" }}</p>
+      {% if cotizacion.estado == "borrador" or cotizacion.estado == "anulada" or cotizacion.estado == "rechazada" %}<p class="estado">{{ cotizacion.get_estado_display }}</p>{% endif %}
+    </div>
+  </header>
+
+  <h2>Cliente</h2>
+  <p>{{ cotizacion.cliente_nombre }}</p>
+  {% if cotizacion.cliente_documento %}<p>{{ cotizacion.cliente_documento }}</p>{% endif %}
+  {% if cotizacion.cliente_direccion %}<p>{{ cotizacion.cliente_direccion }}</p>{% endif %}
+  {% if cotizacion.cliente_contacto %}<p>Atención: {{ cotizacion.cliente_contacto }}</p>{% endif %}
+
+  <h2>Detalle</h2>
+  <div class="tabla">
+  <table>
+    <thead><tr><th>Descripción</th><th class="num">Cantidad</th><th class="num">P. unitario</th><th class="num">Importe</th></tr></thead>
+    <tbody>
+    {% for linea in cotizacion.lineas.all %}
+      <tr><td>{{ linea.descripcion|linebreaksbr }}</td><td class="num">{{ linea.cantidad }} {{ linea.unidad }}</td><td class="num">{{ linea.precio_unitario }}</td><td class="num">{{ linea.importe }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  <table class="totales">
+    <tr><th>Subtotal</th><td class="num">{{ cotizacion.moneda }} {{ cotizacion.subtotal }}</td></tr>
+    {% if cotizacion.descuento %}<tr><th>Descuento</th><td class="num">- {{ cotizacion.moneda }} {{ cotizacion.descuento }}</td></tr>{% endif %}
+    {% if cotizacion.aplica_impuesto %}<tr><th>{{ cotizacion.nombre_impuesto }} ({{ cotizacion.tasa_impuesto }} %)</th><td class="num">{{ cotizacion.moneda }} {{ cotizacion.impuesto }}</td></tr>{% endif %}
+    <tr><th>Total</th><td class="num">{{ cotizacion.moneda }} {{ cotizacion.total }}</td></tr>
+  </table>
+
+  {% if cotizacion.tiempo_ejecucion or cotizacion.garantia or cotizacion.forma_pago or cotizacion.notas %}
+  <h2>Condiciones</h2>
+  <dl>
+    {% if cotizacion.tiempo_ejecucion %}<dt>Tiempo de ejecución</dt><dd>{{ cotizacion.tiempo_ejecucion }}</dd>{% endif %}
+    {% if cotizacion.garantia %}<dt>Garantía</dt><dd>{{ cotizacion.garantia }}</dd>{% endif %}
+    {% if cotizacion.forma_pago %}<dt>Forma de pago</dt><dd>{{ cotizacion.forma_pago }}</dd>{% endif %}
+    {% if cotizacion.notas %}<dt>Notas</dt><dd>{{ cotizacion.notas|linebreaksbr }}</dd>{% endif %}
+  </dl>
+  {% endif %}
+  {% if cotizacion.emisor.pie %}<footer>{{ cotizacion.emisor.pie|linebreaksbr }}</footer>{% endif %}
+</main>
+</body>
+</html>

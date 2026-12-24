@@ -1,0 +1,220 @@
+import datetime
+from decimal import Decimal
+
+from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
+from django.db import models, router, transaction
+
+from .calculo import calcular_totales, importe_linea
+from .excepciones import CotizacionError
+from .numeracion import generar_numero, hoy
+
+
+class Emisor(models.Model):
+    """Empresa que emite cotizaciones. Cada una lleva su propia numeración."""
+
+    nombre = models.CharField(max_length=255)
+    documento = models.CharField("RUC o documento", max_length=20, blank=True)
+    direccion = models.CharField("dirección", max_length=255, blank=True)
+    telefono = models.CharField("teléfono", max_length=50, blank=True)
+    correo = models.EmailField(blank=True)
+    pie = models.TextField(
+        "pie de página", blank=True, help_text="Cuentas bancarias, condiciones, etc."
+    )
+    prefijo = models.CharField(
+        max_length=10,
+        default="COT",
+        validators=[RegexValidator(r"^[A-Z0-9]+\Z", "Usa solo mayúsculas y números.")],
+    )
+    nombre_impuesto = models.CharField("impuesto", max_length=20, default="IGV")
+    tasa_impuesto = models.DecimalField(
+        "tasa (%)",
+        max_digits=5,
+        decimal_places=2,
+        default=18,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+    )
+    moneda = models.CharField(max_length=5, default="S/")
+    validez_dias = models.PositiveSmallIntegerField("validez (días)", default=15)
+    correlativo = models.PositiveIntegerField(
+        "próximo número", default=1, validators=[MinValueValidator(1)]
+    )
+    correlativo_anio = models.PositiveSmallIntegerField(null=True, editable=False)
+
+    class Meta:
+        verbose_name_plural = "emisores"
+        ordering = ["nombre"]
+
+    def __str__(self):
+        return self.nombre
+
+
+class Cotizacion(models.Model):
+    """
+    Cotización con los datos del cliente y del impuesto copiados al emitirla: si
+    luego cambian, el documento ya emitido no se altera.
+    """
+
+    class Estado(models.TextChoices):
+        BORRADOR = "borrador", "Borrador"
+        ENVIADA = "enviada", "Enviada"
+        APROBADA = "aprobada", "Aprobada"
+        RECHAZADA = "rechazada", "Rechazada"
+        ANULADA = "anulada", "Anulada"
+
+    emisor = models.ForeignKey(
+        Emisor, on_delete=models.PROTECT, related_name="cotizaciones"
+    )
+    numero = models.CharField("número", max_length=30, editable=False)
+    estado = models.CharField(
+        max_length=10,
+        choices=Estado.choices,
+        default=Estado.BORRADOR,
+        db_index=True,
+        editable=False,
+    )
+    fecha_emision = models.DateField("fecha de emisión", default=hoy)
+    valida_hasta = models.DateField("válida hasta", null=True, blank=True)
+
+    cliente_nombre = models.CharField("cliente", max_length=255)
+    cliente_documento = models.CharField("RUC o DNI", max_length=20, blank=True)
+    cliente_direccion = models.CharField("dirección", max_length=255, blank=True)
+    cliente_contacto = models.CharField("contacto", max_length=150, blank=True)
+    # Enlace opcional al modelo de clientes de cada proyecto
+    cliente_tipo = models.ForeignKey(
+        ContentType, on_delete=models.SET_NULL, null=True, blank=True, editable=False
+    )
+    cliente_pk = models.CharField(max_length=64, blank=True, editable=False)
+    cliente = GenericForeignKey("cliente_tipo", "cliente_pk")
+
+    moneda = models.CharField(max_length=5, blank=True, editable=False)
+    aplica_impuesto = models.BooleanField(default=True)
+    nombre_impuesto = models.CharField(max_length=20, blank=True, editable=False)
+    tasa_impuesto = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, editable=False
+    )
+    descuento = models.DecimalField(
+        max_digits=12, decimal_places=2, default=0, validators=[MinValueValidator(0)]
+    )
+    subtotal = models.DecimalField(
+        max_digits=12, decimal_places=2, default=0, editable=False
+    )
+    impuesto = models.DecimalField(
+        max_digits=12, decimal_places=2, default=0, editable=False
+    )
+    total = models.DecimalField(
+        max_digits=12, decimal_places=2, default=0, editable=False
+    )
+
+    tiempo_ejecucion = models.CharField(
+        "tiempo de ejecución", max_length=100, blank=True
+    )
+    garantia = models.CharField("garantía", max_length=100, blank=True)
+    forma_pago = models.CharField("forma de pago", max_length=255, blank=True)
+    notas = models.TextField(blank=True)
+    motivo_anulacion = models.CharField(
+        "motivo de anulación", max_length=300, blank=True, editable=False
+    )
+    creada = models.DateTimeField(auto_now_add=True)
+    modificada = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "cotización"
+        verbose_name_plural = "cotizaciones"
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["emisor", "numero"], name="cotizacion_numero_por_emisor"
+            )
+        ]
+
+    def __str__(self):
+        return self.numero or "Cotización nueva"
+
+    @property
+    def editable(self):
+        return self.estado == self.Estado.BORRADOR
+
+    @property
+    def vencida(self):
+        """Enviada y fuera de plazo: ya no debería aprobarse sin revisar el precio."""
+        return (
+            self.estado == self.Estado.ENVIADA
+            and self.valida_hasta is not None
+            and self.valida_hasta < hoy()
+        )
+
+    @property
+    def base(self):
+        return self.subtotal - self.descuento
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding or self.numero:
+            return super().save(*args, **kwargs)
+        using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+        self._copiar_del_emisor()
+        try:
+            with transaction.atomic(using=using):
+                self.numero = generar_numero(self.emisor, using=using)
+                super().save(*args, **kwargs)
+        except BaseException:
+            self.numero = ""
+            raise
+
+    def _copiar_del_emisor(self):
+        self.moneda = self.moneda or self.emisor.moneda
+        self.nombre_impuesto = self.nombre_impuesto or self.emisor.nombre_impuesto
+        if self.tasa_impuesto is None:
+            self.tasa_impuesto = self.emisor.tasa_impuesto
+        if self.valida_hasta is None:
+            self.valida_hasta = self.fecha_emision + datetime.timedelta(
+                days=self.emisor.validez_dias
+            )
+
+    def recalcular(self):
+        """Vuelve a calcular los importes a partir de las líneas guardadas."""
+        if not self.editable:
+            raise CotizacionError("Solo se puede modificar una cotización en borrador.")
+        totales = calcular_totales(
+            self.lineas.values_list("cantidad", "precio_unitario"),
+            tasa=self.tasa_impuesto if self.aplica_impuesto else 0,
+            descuento=self.descuento,
+        )
+        self.descuento = totales.descuento
+        self.subtotal = totales.subtotal
+        self.impuesto = totales.impuesto
+        self.total = totales.total
+        self.save(
+            update_fields=["descuento", "subtotal", "impuesto", "total", "modificada"]
+        )
+        return totales
+
+
+class Linea(models.Model):
+    cotizacion = models.ForeignKey(
+        Cotizacion, on_delete=models.CASCADE, related_name="lineas"
+    )
+    descripcion = models.TextField("descripción")
+    cantidad = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        default=1,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    unidad = models.CharField(max_length=12, blank=True)
+    precio_unitario = models.DecimalField(
+        max_digits=12, decimal_places=2, validators=[MinValueValidator(0)]
+    )
+
+    class Meta:
+        verbose_name = "línea"
+        verbose_name_plural = "líneas"
+        ordering = ["id"]
+
+    def __str__(self):
+        return self.descripcion[:60]
+
+    @property
+    def importe(self):
+        return importe_linea(self.cantidad, self.precio_unitario)
