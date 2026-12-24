@@ -14,10 +14,8 @@ Cotizaciones (presupuestos) para proyectos Django, en español.
 
 ## Instalación
 
-Desde una copia del repositorio:
-
 ```bash
-pip install .
+pip install django-cotizaciones
 ```
 
 ```python
