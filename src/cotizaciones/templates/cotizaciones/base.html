@@ -1,0 +1,41 @@
+{% load cotizaciones_formato %}{% with emisor=cotizacion.emisor %}<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cotización {{ cotizacion.numero }}</title>
+  <style>
+    :root { --color: {{ emisor.color_seguro }}; --sobre-color: {{ emisor.color_texto }}; --linea: #cbd2d9; --suave: #f4f6f8; }
+    @page { size: A4; margin: 12mm 15mm; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #eceff1; color: #1f2933; font: 13px/1.5 system-ui, sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    main { max-width: 210mm; margin: 24px auto; padding: 15mm; background: #fff; }
+    h1, h2, p, dl, dd { margin: 0; }
+    h1 { font-size: 21px; line-height: 1.25; }
+    h2 { margin: 18px 0 6px; font-size: 14px; break-after: avoid; }
+    dt { font-weight: 600; }
+    .logo { display: block; max-width: 220px; max-height: 60px; margin-bottom: 8px; }
+    .estado { font-weight: 700; }
+    .tabla { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 5px 8px; border-bottom: 1px solid var(--linea); text-align: left; vertical-align: top; }
+    .num { text-align: right; white-space: nowrap; font-variant-numeric: lining-nums tabular-nums; }
+    tr, .totales, .condiciones, .cierre { break-inside: avoid; }
+    .totales { width: auto; min-width: 45%; margin: 14px 0 0 auto; }
+    .totales tr:last-child > * { font-size: 16px; font-weight: 700; }
+    .condiciones { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; }
+    .firmas { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; padding-top: 56px; text-align: center; }
+    .firmas > div { padding-top: 8px; border-top: 1px solid; }
+    footer { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--linea); break-inside: avoid; }
+    @media print { body { background: none; } main { max-width: none; margin: 0; padding: 0; } }
+    @media screen and (max-width: 600px) { main { margin: 0; padding: 16px; } .firmas { gap: 24px; } }
+    {% block estilos %}{% endblock %}
+  </style>
+</head>
+<body>
+<main>
+{% block contenido %}{% endblock %}
+{% block pie %}{% if emisor.pie %}<footer>{{ emisor.pie|linebreaksbr }}</footer>{% endif %}{% endblock %}
+</main>
+</body>
+</html>{% endwith %}

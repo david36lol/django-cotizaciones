@@ -8,10 +8,12 @@ from django.core.management import call_command
 from django.db import IntegrityError, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
+from django.utils import translation
 
 from cotizaciones.excepciones import CotizacionError
 from cotizaciones.models import Cotizacion, Emisor, Linea
 from cotizaciones.numeracion import generar_numero, hoy
+from cotizaciones.plantillas import INCLUIDAS
 from cotizaciones.servicios import (
     TRANSICIONES,
     cambiar_estado,
@@ -19,6 +21,7 @@ from cotizaciones.servicios import (
     reemplazar_lineas,
 )
 from cotizaciones.signals import estado_cambiado
+from cotizaciones.templatetags.cotizaciones_formato import cantidad, importe
 
 Estado = Cotizacion.Estado
 LINEAS = [{"descripcion": "Servicio", "cantidad": 2, "precio_unitario": "50.00"}]
@@ -235,6 +238,103 @@ class ImprimirTests(Base):
         self.assertContains(respuesta, "118.00")
         self.assertContains(respuesta, "&lt;script&gt;")
         self.assertNotContains(respuesta, "<script>")
+
+
+class PlantillasTests(Base):
+    def setUp(self):
+        super().setUp()
+        self.client.force_login(User.objects.create_superuser("admin"))
+        self.c = crear(
+            self.emisor,
+            cliente_nombre="<b>Cliente</b>",
+            notas="<script>x</script>",
+            descuento="10",
+        )
+        self.url = reverse("cotizaciones:imprimir", args=[self.c.pk])
+
+    def usada(self, respuesta):
+        return respuesta.templates[0].name.rsplit("/")[-1].removesuffix(".html")
+
+    def test_todas_muestran_los_datos_escapados(self):
+        for clave in INCLUIDAS:
+            with self.subTest(clave):
+                Emisor.objects.update(plantilla=clave)
+                respuesta = self.client.get(self.url)
+                self.assertEqual(self.usada(respuesta), clave)
+                for texto in [self.c.numero, "Borrador", "106.20", "&lt;b&gt;Cliente"]:
+                    self.assertContains(respuesta, texto)
+                self.assertNotContains(respuesta, "<script>")
+                self.assertNotContains(respuesta, "<img")
+
+    def test_vista_previa_no_cambia_la_del_emisor(self):
+        respuesta = self.client.get(self.url, {"plantilla": "carta"})
+        self.assertEqual(self.usada(respuesta), "carta")
+        self.assertEqual(self.usada(self.client.get(self.url)), "clasica")
+
+    def test_una_clave_desconocida_no_elige_archivos(self):
+        for clave in ["../base", "cotizaciones/base.html", ""]:
+            with self.subTest(clave):
+                respuesta = self.client.get(self.url, {"plantilla": clave})
+                self.assertEqual(self.usada(respuesta), "clasica")
+        Emisor.objects.update(plantilla="retirada")
+        self.assertEqual(self.usada(self.client.get(self.url)), "clasica")
+
+    @override_settings(
+        COTIZACIONES_PLANTILLAS={"mia": ("Mía", "cotizaciones/plantillas/carta.html")}
+    )
+    def test_plantilla_del_proyecto(self):
+        self.emisor.plantilla = "mia"
+        self.emisor.full_clean()
+        self.emisor.save()
+        self.assertEqual(self.usada(self.client.get(self.url)), "carta")
+        call_command("makemigrations", check=True, dry_run=True, verbosity=0)
+
+    def test_logo_y_firmante(self):
+        Emisor.objects.update(
+            logo="cotizaciones/logos/a.png",
+            firmante_nombre="Ana Prueba",
+            firmante_cargo="Gerente",
+        )
+        for clave in INCLUIDAS:
+            with self.subTest(clave):
+                respuesta = self.client.get(self.url, {"plantilla": clave})
+                self.assertContains(respuesta, "cotizaciones/logos/a.png")
+                if clave != "clasica":
+                    self.assertContains(respuesta, "Ana Prueba")
+
+    def test_logo_solo_admite_imagenes(self):
+        for nombre in ["a.svg", "a.html", "a.exe"]:
+            with self.subTest(nombre), self.assertRaises(ValidationError):
+                Emisor(nombre="x", logo=nombre).full_clean()
+
+    def test_color(self):
+        for color, texto in [
+            ("#000000", "#ffffff"),
+            ("#1f3a5f", "#ffffff"),
+            ("#ffffff", "#000000"),
+            ("#ffe066", "#000000"),
+        ]:
+            with self.subTest(color):
+                self.assertEqual(Emisor(color=color).color_texto, texto)
+        malo = Emisor(nombre="x", color="red;}")
+        self.assertEqual(malo.color_seguro, "#1f3a5f")
+        with self.assertRaises(ValidationError):
+            malo.full_clean()
+
+
+class FormatoTests(TestCase):
+    def test_importe_segun_el_idioma(self):
+        for idioma, esperado in [("en", "1,207.50"), ("es-mx", "1,207.50")]:
+            with self.subTest(idioma), translation.override(idioma):
+                self.assertEqual(importe(Decimal("1207.5")), esperado)
+        with translation.override("es"):
+            self.assertRegex(importe(Decimal("1207.5")), r"^1\D207,50$")
+
+    def test_cantidad_sin_ceros_de_mas(self):
+        casos = [("2.00", "2"), ("3.50", "3.5"), ("100", "100"), ("0.25", "0.25")]
+        for valor, esperado in casos:
+            with self.subTest(valor):
+                self.assertEqual(cantidad(Decimal(valor)), esperado)
 
 
 class AdminTests(Base):

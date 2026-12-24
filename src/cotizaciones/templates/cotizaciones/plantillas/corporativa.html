@@ -1,0 +1,38 @@
+{% extends "cotizaciones/base.html" %}
+{% block estilos %}
+    header { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
+    .documento { min-width: 230px; border: 2px solid var(--color); text-align: center; }
+    .documento > * { padding: 8px 12px; }
+    .documento h1 { background: var(--color); color: var(--sobre-color); font-size: 17px; }
+    .documento .codigo { font-size: 17px; font-weight: 700; }
+    .datos { display: grid; grid-template-columns: 1fr 230px; gap: 24px; margin: 22px 0; padding: 12px 14px; background: var(--suave); border-top: 2px solid var(--color); }
+    .datos h2 { margin-top: 0; }
+    .fechas { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; align-content: start; }
+    .fechas dd { text-align: right; }
+    .lineas th { background: var(--color); color: var(--sobre-color); border-bottom: 0; }
+    .lineas tbody tr:nth-child(even) { background: var(--suave); }
+    .item { width: 44px; }
+    .totales tr:last-child > * { background: var(--color); color: var(--sobre-color); border-bottom: 0; }
+    @media screen and (max-width: 600px) { header { flex-direction: column; } .documento { width: 100%; } .datos { grid-template-columns: 1fr; } }
+{% endblock %}
+{% block contenido %}
+  <header>
+    <div>{% include "cotizaciones/_logo.html" %}<h1>{{ emisor.nombre }}</h1>{% include "cotizaciones/_emisor.html" %}</div>
+    <div class="documento">
+      <h1>Cotización</h1>
+      <p class="codigo">{{ cotizacion.numero }}</p>
+      {% include "cotizaciones/_estado.html" %}
+    </div>
+  </header>
+  <section class="datos">
+    <div><h2>Cliente</h2>{% include "cotizaciones/_cliente.html" %}</div>
+    <dl class="fechas">
+      <dt>Emisión</dt><dd>{{ cotizacion.fecha_emision|date:"d/m/Y" }}</dd>
+      <dt>Válida hasta</dt><dd>{{ cotizacion.valida_hasta|date:"d/m/Y" }}</dd>
+      <dt>Moneda</dt><dd>{{ cotizacion.moneda }}</dd>
+    </dl>
+  </section>
+  {% include "cotizaciones/_lineas.html" with numeradas=True %}
+  {% include "cotizaciones/_condiciones.html" %}
+  <div class="cierre">{% include "cotizaciones/_firmas.html" %}</div>
+{% endblock %}

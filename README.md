@@ -7,6 +7,7 @@ Cotizaciones (presupuestos) para proyectos Django, en español.
 - **Estados con reglas**: borrador, enviada, aprobada, rechazada y anulada.
 - **Datos congelados**: cambiar la tasa de impuesto no altera las cotizaciones emitidas.
 - **Admin listo para usar** y un documento A4 que se imprime o se guarda como PDF.
+- **Cuatro plantillas**, tres de ellas formales, con logo, color y firmas.
 
 > Versión inicial (0.1). Probada con SQLite en Django 5.2, 6.0 y 6.1.
 > La numeración usa bloqueo de filas para PostgreSQL y MySQL, pero todavía no se ha
@@ -109,10 +110,41 @@ class Imprimir(ImprimirCotizacion):
         return super().get_queryset().filter(emisor=self.request.empresa.emisor)
 ```
 
-### Cambiar el diseño
+### Plantillas
 
-Crea `templates/cotizaciones/imprimir.html` en tu proyecto y pon tu app o tu carpeta de
-plantillas antes que `cotizaciones`.
+Cada emisor elige en el admin cómo se ve su documento:
+
+| Clave | Estilo |
+|---|---|
+| `clasica` | Sencilla, sin firmas (por defecto) |
+| `corporativa` | Recuadro con el número, tabla con color e ítems numerados |
+| `carta` | Carta formal con saludo, referencia y despedida |
+| `ejecutiva` | Banda de color y resumen con fechas y total |
+
+Las tres últimas usan el **color** del emisor e incluyen espacio para la firma de la empresa y
+la aceptación del cliente. El **logo** (PNG, JPG o WebP) sale en todas; para subirlo configura
+`MEDIA_ROOT` y `MEDIA_URL` en tu proyecto.
+
+Para ver una cotización con otro diseño sin guardar nada, añade `?plantilla=carta` a su URL.
+
+La plantilla, el logo, el color, el firmante y los datos de contacto se leen del emisor al
+abrir el documento: si los cambias, también cambian en las cotizaciones anteriores.
+
+Para añadir un diseño propio:
+
+```python
+COTIZACIONES_PLANTILLAS = {
+    "mia": ("Mi diseño", "mi_app/cotizacion.html"),
+}
+```
+
+Puede extender `cotizaciones/base.html` y rellenar los bloques `estilos` y `contenido`.
+
+### Formato de los números
+
+Los importes siguen el idioma del proyecto. Con `LANGUAGE_CODE = "es"` o `"es-pe"`, Django
+escribe `1 207,50`. Para obtener `1,207.50`, habitual en Perú, usa `LANGUAGE_CODE = "es-mx"`
+o define tus propios formatos con `FORMAT_MODULE_PATH`.
 
 ## Qué no hace
 

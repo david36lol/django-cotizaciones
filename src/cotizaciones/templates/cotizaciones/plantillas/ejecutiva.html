@@ -1,0 +1,35 @@
+{% extends "cotizaciones/base.html" %}
+{% block estilos %}
+    header { display: flex; justify-content: space-between; align-items: center; gap: 24px; padding: 20px 22px; background: var(--color); color: var(--sobre-color); }
+    header .logo { margin: 0; padding: 6px; background: #fff; }
+    header .codigo { text-align: right; }
+    .resumen { display: grid; grid-template-columns: 1fr 1fr 1fr; border-bottom: 1px solid var(--linea); }
+    .resumen > div { padding: 14px 22px; }
+    .resumen > div + div { border-left: 1px solid var(--linea); }
+    .resumen > div:first-child { padding-left: 0; }
+    .resumen strong { display: block; font-size: 16px; }
+    .partes { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin: 0 0 18px; }
+    th:first-child, td:first-child { padding-left: 0; }
+    th:last-child, td:last-child { padding-right: 0; }
+    .lineas thead th { border-bottom: 2px solid var(--color); }
+    .totales tr:last-child > * { border-top: 2px solid var(--color); border-bottom: 0; }
+    @media screen and (max-width: 600px) { header { flex-direction: column; align-items: flex-start; } header .codigo { text-align: left; } .resumen, .partes { grid-template-columns: 1fr; } .resumen > div + div { padding-left: 0; padding-top: 0; border-left: 0; } }
+{% endblock %}
+{% block contenido %}
+  <header>
+    {% if emisor.logo %}{% include "cotizaciones/_logo.html" %}{% else %}<h1>{{ emisor.nombre }}</h1>{% endif %}
+    <div class="codigo"><h1>Cotización</h1><p>{{ cotizacion.numero }}</p>{% include "cotizaciones/_estado.html" %}</div>
+  </header>
+  <section class="resumen">
+    <div>Emisión<strong>{{ cotizacion.fecha_emision|date:"d/m/Y" }}</strong></div>
+    <div>Válida hasta<strong>{{ cotizacion.valida_hasta|date:"d/m/Y" }}</strong></div>
+    <div>Total<strong>{% load cotizaciones_formato %}{{ cotizacion.moneda }} {{ cotizacion.total|importe }}</strong></div>
+  </section>
+  <section class="partes">
+    <div><h2>Cliente</h2>{% include "cotizaciones/_cliente.html" %}</div>
+    <div><h2>Proveedor</h2><p><strong>{{ emisor.nombre }}</strong></p>{% include "cotizaciones/_emisor.html" %}</div>
+  </section>
+  {% include "cotizaciones/_lineas.html" %}
+  {% include "cotizaciones/_condiciones.html" %}
+  <div class="cierre">{% include "cotizaciones/_firmas.html" %}</div>
+{% endblock %}

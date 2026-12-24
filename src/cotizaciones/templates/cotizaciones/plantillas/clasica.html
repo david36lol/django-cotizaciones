@@ -1,0 +1,25 @@
+{% extends "cotizaciones/base.html" %}
+{% block estilos %}
+    header { display: flex; justify-content: space-between; gap: 24px; padding-bottom: 16px; border-bottom: 2px solid; }
+    .numero { text-align: right; }
+    th:first-child, td:first-child { padding-left: 0; }
+    th:last-child, td:last-child { padding-right: 0; }
+    .totales tr:last-child > * { border-bottom: 0; }
+    @media screen and (max-width: 600px) { header { flex-direction: column; } .numero { text-align: left; } }
+{% endblock %}
+{% block contenido %}
+  <header>
+    <div>{% include "cotizaciones/_logo.html" %}<h1>{{ emisor.nombre }}</h1>{% include "cotizaciones/_emisor.html" %}</div>
+    <div class="numero">
+      <h1>Cotización {{ cotizacion.numero }}</h1>
+      <p>Emitida: {{ cotizacion.fecha_emision|date:"d/m/Y" }}</p>
+      <p>Válida hasta: {{ cotizacion.valida_hasta|date:"d/m/Y" }}</p>
+      {% include "cotizaciones/_estado.html" %}
+    </div>
+  </header>
+  <h2>Cliente</h2>
+  {% include "cotizaciones/_cliente.html" %}
+  <h2>Detalle</h2>
+  {% include "cotizaciones/_lineas.html" %}
+  {% include "cotizaciones/_condiciones.html" %}
+{% endblock %}

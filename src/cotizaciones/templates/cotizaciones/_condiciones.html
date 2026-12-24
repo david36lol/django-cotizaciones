@@ -1,0 +1,9 @@
+{% if cotizacion.tiempo_ejecucion or cotizacion.garantia or cotizacion.forma_pago or cotizacion.notas %}
+<h2>Condiciones</h2>
+<dl class="condiciones">
+  {% if cotizacion.tiempo_ejecucion %}<dt>Tiempo de ejecución</dt><dd>{{ cotizacion.tiempo_ejecucion }}</dd>{% endif %}
+  {% if cotizacion.garantia %}<dt>Garantía</dt><dd>{{ cotizacion.garantia }}</dd>{% endif %}
+  {% if cotizacion.forma_pago %}<dt>Forma de pago</dt><dd>{{ cotizacion.forma_pago }}</dd>{% endif %}
+  {% if cotizacion.notas %}<dt>Notas</dt><dd>{{ cotizacion.notas|linebreaksbr }}</dd>{% endif %}
+</dl>
+{% endif %}

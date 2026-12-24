@@ -1,0 +1,11 @@
+<div class="firmas">
+  <div>
+    <p><strong>{{ emisor.firmante_nombre|default:emisor.nombre }}</strong></p>
+    {% if emisor.firmante_cargo %}<p>{{ emisor.firmante_cargo }}</p>{% endif %}
+    {% if emisor.firmante_nombre %}<p>{{ emisor.nombre }}</p>{% endif %}
+  </div>
+  <div>
+    <p><strong>Aceptación del cliente</strong></p>
+    <p>Nombre, firma y fecha</p>
+  </div>
+</div>

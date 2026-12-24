@@ -1,0 +1,1 @@
+{% if cotizacion.estado == "borrador" or cotizacion.estado == "rechazada" or cotizacion.estado == "anulada" %}<p class="estado">{{ cotizacion.get_estado_display }}</p>{% endif %}

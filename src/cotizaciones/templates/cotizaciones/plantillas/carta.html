@@ -1,0 +1,31 @@
+{% extends "cotizaciones/base.html" %}
+{% block estilos %}
+    body { font-family: Georgia, "Times New Roman", serif; font-size: 12.5px; font-variant-numeric: lining-nums; }
+    header { padding-bottom: 12px; border-bottom: 3px double var(--color); text-align: center; }
+    header .logo { margin: 0 auto 8px; }
+    header p { display: inline; }
+    header p:not(:last-child)::after { content: "·"; margin: 0 6px; }
+    .cabecera { display: flex; justify-content: space-between; gap: 24px; margin: 16px 0; }
+    .referencia { margin: 14px 0; font-weight: 700; }
+    .parrafo { margin: 10px 0; }
+    .lineas th, .lineas td { border: 1px solid #7b8794; }
+    .item { width: 44px; text-align: center; }
+    .totales th, .totales td { border: 1px solid #7b8794; }
+{% endblock %}
+{% block contenido %}
+  <header>{% include "cotizaciones/_logo.html" %}<h1>{{ emisor.nombre }}</h1>{% include "cotizaciones/_emisor.html" %}</header>
+  <div class="cabecera">
+    <div><p>Señores:</p>{% include "cotizaciones/_cliente.html" %}<p>Presente.-</p></div>
+    <div class="num"><p>{{ cotizacion.fecha_emision|date:"d/m/Y" }}</p>{% include "cotizaciones/_estado.html" %}</div>
+  </div>
+  <p class="referencia">Referencia: Cotización {{ cotizacion.numero }}</p>
+  <p class="parrafo">De nuestra consideración:</p>
+  <p class="parrafo">Por medio de la presente les hacemos llegar nuestra propuesta económica, según el siguiente detalle:</p>
+  {% include "cotizaciones/_lineas.html" with numeradas=True %}
+  {% include "cotizaciones/_condiciones.html" %}
+  <p class="parrafo">Esta propuesta es válida hasta el {{ cotizacion.valida_hasta|date:"d/m/Y" }}. Quedamos atentos a sus comentarios.</p>
+  <div class="cierre">
+    <p class="parrafo">Atentamente,</p>
+    {% include "cotizaciones/_firmas.html" %}
+  </div>
+{% endblock %}

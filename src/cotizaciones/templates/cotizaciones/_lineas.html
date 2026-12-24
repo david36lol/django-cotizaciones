@@ -1,0 +1,16 @@
+{% load cotizaciones_formato %}<div class="tabla">
+<table class="lineas">
+  <thead><tr>{% if numeradas %}<th class="item">Ítem</th>{% endif %}<th>Descripción</th><th class="num">Cantidad</th><th class="num">P. unitario</th><th class="num">Importe</th></tr></thead>
+  <tbody>
+  {% for linea in cotizacion.lineas.all %}
+    <tr>{% if numeradas %}<td class="item">{{ forloop.counter }}</td>{% endif %}<td>{{ linea.descripcion|linebreaksbr }}</td><td class="num">{{ linea.cantidad|cantidad }} {{ linea.unidad }}</td><td class="num">{{ linea.precio_unitario|importe }}</td><td class="num">{{ linea.importe|importe }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<table class="totales">
+  <tr><th>Subtotal</th><td class="num">{{ cotizacion.moneda }} {{ cotizacion.subtotal|importe }}</td></tr>
+  {% if cotizacion.descuento %}<tr><th>Descuento</th><td class="num">- {{ cotizacion.moneda }} {{ cotizacion.descuento|importe }}</td></tr>{% endif %}
+  {% if cotizacion.aplica_impuesto %}<tr><th>{{ cotizacion.nombre_impuesto }} ({{ cotizacion.tasa_impuesto|cantidad }} %)</th><td class="num">{{ cotizacion.moneda }} {{ cotizacion.impuesto|importe }}</td></tr>{% endif %}
+  <tr><th>Total</th><td class="num">{{ cotizacion.moneda }} {{ cotizacion.total|importe }}</td></tr>
+</table>

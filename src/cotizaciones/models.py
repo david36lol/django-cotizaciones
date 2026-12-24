@@ -1,14 +1,24 @@
 import datetime
+import re
 from decimal import Decimal
 
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
-from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
+from django.core.validators import (
+    FileExtensionValidator,
+    MaxValueValidator,
+    MinValueValidator,
+    RegexValidator,
+)
 from django.db import models, router, transaction
 
 from .calculo import calcular_totales, importe_linea
 from .excepciones import CotizacionError
 from .numeracion import generar_numero, hoy
+from .plantillas import POR_DEFECTO, opciones
+
+COLOR = re.compile(r"^#[0-9A-Fa-f]{6}\Z")
+COLOR_POR_DEFECTO = "#1f3a5f"
 
 
 class Emisor(models.Model):
@@ -22,6 +32,20 @@ class Emisor(models.Model):
     pie = models.TextField(
         "pie de página", blank=True, help_text="Cuentas bancarias, condiciones, etc."
     )
+    plantilla = models.CharField(max_length=50, choices=opciones, default=POR_DEFECTO)
+    color = models.CharField(
+        max_length=7,
+        default=COLOR_POR_DEFECTO,
+        validators=[RegexValidator(COLOR, "Usa el formato #1f3a5f.")],
+        help_text="Color de las plantillas, por ejemplo #1f3a5f.",
+    )
+    logo = models.FileField(
+        upload_to="cotizaciones/logos/",
+        blank=True,
+        validators=[FileExtensionValidator(["png", "jpg", "jpeg", "webp"])],
+    )
+    firmante_nombre = models.CharField("firmante", max_length=150, blank=True)
+    firmante_cargo = models.CharField("cargo del firmante", max_length=150, blank=True)
     prefijo = models.CharField(
         max_length=10,
         default="COT",
@@ -48,6 +72,21 @@ class Emisor(models.Model):
 
     def __str__(self):
         return self.nombre
+
+    @property
+    def color_seguro(self):
+        """El color, o el de por defecto si se guardó un valor sin validar."""
+        return self.color if COLOR.match(self.color) else COLOR_POR_DEFECTO
+
+    @property
+    def color_texto(self):
+        """Blanco o negro: el que mejor se lee encima de ``color_seguro``."""
+        canales = [int(self.color_seguro[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (
+            c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in canales
+        )
+        # luminancia relativa de WCAG; 0.179 da el mismo contraste con ambos
+        return "#000000" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 else "#ffffff"
 
 
 class Cotizacion(models.Model):
