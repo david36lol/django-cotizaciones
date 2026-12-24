@@ -1,0 +1,73 @@
+{% extends "cotizaciones/base.html" %}
+{% load cotizaciones_formato %}
+{% block titulo %}Orden de trabajo {{ orden.numero }}{% endblock %}
+{% block estilos %}
+    header { display: flex; justify-content: space-between; gap: 24px; padding-bottom: 14px; border-bottom: 3px solid var(--color); }
+    .numero { text-align: right; }
+    .datos { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+    .datos dl { display: grid; grid-template-columns: max-content 1fr; gap: 2px 16px; }
+    .lineas th { background: var(--color); color: var(--sobre-color); border-bottom: 0; }
+    .item { width: 44px; }
+    .renglon { height: 26px; border-bottom: 1px solid var(--linea); }
+    .notas { break-inside: avoid; }
+    @media screen and (max-width: 600px) { header { flex-direction: column; } .numero { text-align: left; } .datos { grid-template-columns: 1fr; gap: 0; } }
+{% endblock %}
+{% block contenido %}
+  <header>
+    <div>{% include "cotizaciones/_logo.html" %}<h1>{{ emisor.nombre }}</h1>{% include "cotizaciones/_emisor.html" %}</div>
+    <div class="numero">
+      <h1>Orden de trabajo {{ orden.numero }}</h1>
+      <p>Cotización: {{ orden.cotizacion.numero }}</p>
+      <p class="estado">{{ orden.get_estado_display }}</p>
+      {% if orden.motivo_cancelacion %}<p>Motivo: {{ orden.motivo_cancelacion }}</p>{% endif %}
+    </div>
+  </header>
+  <section class="datos">
+    <div>
+      <h2>Cliente</h2>
+      <p><strong>{{ orden.cliente_nombre }}</strong></p>
+      {% if orden.cliente_documento %}<p>{{ orden.cliente_documento }}</p>{% endif %}
+      {% if orden.direccion %}<p>Lugar: {{ orden.direccion }}</p>{% endif %}
+      {% if orden.contacto %}<p>Contacto: {{ orden.contacto }}</p>{% endif %}
+    </div>
+    <div>
+      <h2>Programación</h2>
+      <dl>
+        <dt>Prioridad</dt><dd>{{ orden.get_prioridad_display }}</dd>
+        {% if orden.responsable %}<dt>Responsable</dt><dd>{{ orden.responsable }}</dd>{% endif %}
+        {% if orden.inicio_previsto %}<dt>Inicio previsto</dt><dd>{{ orden.inicio_previsto|date:"d/m/Y" }}</dd>{% endif %}
+        {% if orden.fin_previsto %}<dt>Fin previsto</dt><dd>{{ orden.fin_previsto|date:"d/m/Y" }}</dd>{% endif %}
+        {% if orden.inicio_real %}<dt>Inicio real</dt><dd>{{ orden.inicio_real|date:"d/m/Y H:i" }}</dd>{% endif %}
+        {% if orden.fin_real %}<dt>Fin real</dt><dd>{{ orden.fin_real|date:"d/m/Y H:i" }}</dd>{% endif %}
+      </dl>
+    </div>
+  </section>
+  <h2>Trabajos</h2>
+  <div class="tabla">
+  <table class="lineas">
+    <thead><tr><th class="item">Ítem</th><th>Descripción</th><th class="num">Cantidad</th></tr></thead>
+    <tbody>
+    {% for linea in orden.lineas.all %}
+      <tr><td class="item">{{ forloop.counter }}</td><td>{{ linea.descripcion|linebreaksbr }}</td><td class="num">{{ linea.cantidad|cantidad }} {{ linea.unidad }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if orden.observaciones %}<h2>Observaciones</h2><p>{{ orden.observaciones|linebreaksbr }}</p>{% endif %}
+  {% if orden.notas_cierre or orden.editable %}
+  <div class="notas">
+    <h2>Notas de cierre</h2>
+    {% if orden.notas_cierre %}<p>{{ orden.notas_cierre|linebreaksbr }}</p>
+    {% else %}<div class="renglon"></div><div class="renglon"></div><div class="renglon"></div>{% endif %}
+  </div>
+  {% endif %}
+  {% if orden.estado != "cancelada" %}
+  <div class="cierre">
+    <div class="firmas">
+      <div><p><strong>{{ orden.responsable|default:"Responsable del trabajo" }}</strong></p><p>{{ emisor.nombre }}</p></div>
+      <div><p><strong>Conformidad del cliente</strong></p><p>Nombre, firma y fecha</p></div>
+    </div>
+  </div>
+  {% endif %}
+{% endblock %}
+{% block pie %}{% endblock %}

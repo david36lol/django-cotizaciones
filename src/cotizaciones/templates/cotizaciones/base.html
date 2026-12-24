@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cotización {{ cotizacion.numero }}</title>
+  <title>{% block titulo %}Cotización {{ cotizacion.numero }}{% endblock %}</title>
   <style>
     :root { --color: {{ emisor.color_seguro }}; --sobre-color: {{ emisor.color_texto }}; --linea: #cbd2d9; --suave: #f4f6f8; }
     @page { size: A4; margin: 12mm 15mm; }

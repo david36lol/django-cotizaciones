@@ -5,6 +5,7 @@ Cotizaciones (presupuestos) para proyectos Django, en español.
 - **Importes calculados en el servidor** con `Decimal`: subtotal, descuento, impuesto y total.
 - **Numeración por empresa**, como `COT-0001-2026`, que reinicia cada año.
 - **Estados con reglas**: borrador, enviada, aprobada, rechazada y anulada.
+- **Órdenes de trabajo** a partir de una cotización aprobada, sin precios para el equipo.
 - **Datos congelados**: cambiar la tasa de impuesto no altera las cotizaciones emitidas.
 - **Admin listo para usar** y un documento A4 que se imprime o se guarda como PDF.
 - **Cuatro plantillas**, tres de ellas formales, con logo, color y firmas.
@@ -77,6 +78,37 @@ que puedes mostrar. Los datos mal formados lanzan `ValidationError` de Django.
 Solo se edita en borrador. Usa siempre `cambiar_estado()` y `reemplazar_lineas()`: si asignas
 los campos a mano, te saltas las reglas.
 
+### Órdenes de trabajo
+
+> Desde la versión 0.2.0, todavía sin publicar en PyPI.
+
+Una cotización aprobada se convierte en orden desde el admin (acción «Crear orden de
+trabajo») o con código:
+
+```python
+from cotizaciones.servicios import cambiar_estado_orden, crear_orden
+
+orden = crear_orden(cotizacion, responsable="Luis Pérez", inicio_previsto=fecha)
+orden.numero  # OT-0001-2026
+
+cambiar_estado_orden(orden, "en_proceso", usuario=request.user)
+cambiar_estado_orden(orden, "finalizada", notas="Equipo probado con el cliente")
+```
+
+Copia el cliente, el lugar, el contacto y los trabajos con sus cantidades, **pero no los
+precios**. Las notas de la cotización tampoco se copian; usa `observaciones`.
+
+| Desde | Puede pasar a |
+|---|---|
+| Programada | En proceso, Cancelada (con `motivo`) |
+| En proceso | Pausada, Finalizada, Cancelada (con `motivo`) |
+| Pausada | En proceso, Cancelada (con `motivo`) |
+| Finalizada, Cancelada | (final) |
+
+Cada cotización admite una sola orden sin cancelar, y no se puede anular mientras su orden
+esté en marcha. El documento está en `ordenes/<id>/imprimir/` y pide el permiso
+`view_ordentrabajo`, distinto del de las cotizaciones.
+
 ### Conectar con tu proyecto
 
 Para enlazar tu propio modelo de clientes, pasa `cliente=mi_cliente` a `crear_cotizacion()`.
@@ -86,18 +118,22 @@ Para reaccionar a un cambio, por ejemplo creando una orden de trabajo al aprobar
 
 ```python
 from django.dispatch import receiver
+from cotizaciones.servicios import crear_orden
 from cotizaciones.signals import estado_cambiado
 
 @receiver(estado_cambiado)
 def al_aprobar(cotizacion, nuevo, **kwargs):
     if nuevo == "aprobada":
-        ...
+        crear_orden(cotizacion)
 ```
+
+`orden_cambiada` avisa igual de los cambios de una orden (`orden`, `anterior`, `nuevo`,
+`usuario`).
 
 ### Varias empresas
 
 El paquete **no filtra por usuario**: quien tiene el permiso `view_cotizacion` ve las
-cotizaciones de todos los emisores. En un sistema multiempresa, filtra en tus vistas:
+cotizaciones de todos los emisores, y con `view_ordentrabajo` todas las órdenes. En un sistema multiempresa, filtra en tus vistas:
 
 ```python
 from cotizaciones.views import ImprimirCotizacion
@@ -106,6 +142,8 @@ class Imprimir(ImprimirCotizacion):
     def get_queryset(self):
         return super().get_queryset().filter(emisor=self.request.empresa.emisor)
 ```
+
+Haz lo mismo con `ImprimirOrden`.
 
 ### Plantillas
 

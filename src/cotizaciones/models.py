@@ -1,9 +1,11 @@
 import datetime
 import re
+from contextlib import contextmanager
 from decimal import Decimal
 
 from django.contrib.contenttypes.fields import GenericForeignKey
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError
 from django.core.validators import (
     FileExtensionValidator,
     MaxValueValidator,
@@ -14,11 +16,12 @@ from django.db import models, router, transaction
 
 from .calculo import calcular_totales, importe_linea
 from .excepciones import CotizacionError
-from .numeracion import generar_numero, hoy
+from .numeracion import generar_numero, generar_numero_orden, hoy
 from .plantillas import POR_DEFECTO, opciones
 
 COLOR = re.compile(r"^#[0-9A-Fa-f]{6}\Z")
 COLOR_POR_DEFECTO = "#1f3a5f"
+PREFIJO = RegexValidator(r"^[A-Z0-9]+\Z", "Usa solo mayúsculas y números.")
 
 
 class Emisor(models.Model):
@@ -46,11 +49,7 @@ class Emisor(models.Model):
     )
     firmante_nombre = models.CharField("firmante", max_length=150, blank=True)
     firmante_cargo = models.CharField("cargo del firmante", max_length=150, blank=True)
-    prefijo = models.CharField(
-        max_length=10,
-        default="COT",
-        validators=[RegexValidator(r"^[A-Z0-9]+\Z", "Usa solo mayúsculas y números.")],
-    )
+    prefijo = models.CharField(max_length=10, default="COT", validators=[PREFIJO])
     nombre_impuesto = models.CharField("impuesto", max_length=20, default="IGV")
     tasa_impuesto = models.DecimalField(
         "tasa (%)",
@@ -65,6 +64,13 @@ class Emisor(models.Model):
         "próximo número", default=1, validators=[MinValueValidator(1)]
     )
     correlativo_anio = models.PositiveSmallIntegerField(null=True, editable=False)
+    prefijo_orden = models.CharField(
+        "prefijo de órdenes", max_length=10, default="OT", validators=[PREFIJO]
+    )
+    correlativo_orden = models.PositiveIntegerField(
+        "próxima orden", default=1, validators=[MinValueValidator(1)]
+    )
+    correlativo_orden_anio = models.PositiveSmallIntegerField(null=True, editable=False)
 
     class Meta:
         verbose_name_plural = "emisores"
@@ -87,6 +93,18 @@ class Emisor(models.Model):
         )
         # luminancia relativa de WCAG; 0.179 da el mismo contraste con ambos
         return "#000000" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.179 else "#ffffff"
+
+
+@contextmanager
+def _numerar(objeto, generar, using):
+    """Numera y guarda en una sola transacción; si falla, el número queda libre."""
+    try:
+        with transaction.atomic(using=using):
+            objeto.numero = generar(objeto.emisor, using=using)
+            yield
+    except BaseException:
+        objeto.numero = ""
+        raise
 
 
 class Cotizacion(models.Model):
@@ -193,13 +211,8 @@ class Cotizacion(models.Model):
             return super().save(*args, **kwargs)
         using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
         self._copiar_del_emisor()
-        try:
-            with transaction.atomic(using=using):
-                self.numero = generar_numero(self.emisor, using=using)
-                super().save(*args, **kwargs)
-        except BaseException:
-            self.numero = ""
-            raise
+        with _numerar(self, generar_numero, using):
+            super().save(*args, **kwargs)
 
     def _copiar_del_emisor(self):
         self.moneda = self.moneda or self.emisor.moneda
@@ -257,3 +270,135 @@ class Linea(models.Model):
     @property
     def importe(self):
         return importe_linea(self.cantidad, self.precio_unitario)
+
+
+class OrdenTrabajo(models.Model):
+    """
+    Trabajo a realizar a partir de una cotización aprobada.
+
+    Copia los datos y los trabajos de la cotización, pero no los precios: así se puede
+    entregar a quien lo ejecuta. Créala con ``servicios.crear_orden()``.
+    """
+
+    class Estado(models.TextChoices):
+        PROGRAMADA = "programada", "Programada"
+        EN_PROCESO = "en_proceso", "En proceso"
+        PAUSADA = "pausada", "Pausada"
+        FINALIZADA = "finalizada", "Finalizada"
+        CANCELADA = "cancelada", "Cancelada"
+
+    class Prioridad(models.TextChoices):
+        BAJA = "baja", "Baja"
+        NORMAL = "normal", "Normal"
+        ALTA = "alta", "Alta"
+        URGENTE = "urgente", "Urgente"
+
+    EN_MARCHA = (Estado.PROGRAMADA, Estado.EN_PROCESO, Estado.PAUSADA)
+
+    emisor = models.ForeignKey(
+        Emisor, on_delete=models.PROTECT, related_name="ordenes", editable=False
+    )
+    cotizacion = models.ForeignKey(
+        Cotizacion,
+        on_delete=models.PROTECT,
+        related_name="ordenes",
+        editable=False,
+        verbose_name="cotización",
+    )
+    numero = models.CharField("número", max_length=30, editable=False)
+    estado = models.CharField(
+        max_length=10,
+        choices=Estado.choices,
+        default=Estado.PROGRAMADA,
+        db_index=True,
+        editable=False,
+    )
+    prioridad = models.CharField(
+        max_length=10, choices=Prioridad.choices, default=Prioridad.NORMAL
+    )
+
+    cliente_nombre = models.CharField("cliente", max_length=255, editable=False)
+    cliente_documento = models.CharField(
+        "RUC o DNI", max_length=20, blank=True, editable=False
+    )
+    direccion = models.CharField("lugar del trabajo", max_length=255, blank=True)
+    contacto = models.CharField("contacto en el lugar", max_length=150, blank=True)
+    responsable = models.CharField(max_length=150, blank=True)
+
+    inicio_previsto = models.DateField("inicio previsto", null=True, blank=True)
+    fin_previsto = models.DateField("fin previsto", null=True, blank=True)
+    inicio_real = models.DateTimeField("inicio real", null=True, editable=False)
+    fin_real = models.DateTimeField("fin real", null=True, editable=False)
+
+    observaciones = models.TextField(blank=True)
+    notas_cierre = models.TextField("notas de cierre", blank=True)
+    motivo_cancelacion = models.CharField(
+        "motivo de cancelación", max_length=300, blank=True, editable=False
+    )
+    creada = models.DateTimeField(auto_now_add=True)
+    modificada = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = "orden de trabajo"
+        verbose_name_plural = "órdenes de trabajo"
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["emisor", "numero"], name="orden_numero_por_emisor"
+            ),
+            models.UniqueConstraint(
+                fields=["cotizacion"],
+                condition=~models.Q(estado="cancelada"),
+                name="orden_vigente_por_cotizacion",
+            ),
+        ]
+
+    def __str__(self):
+        return self.numero or "Orden nueva"
+
+    @property
+    def editable(self):
+        return self.estado in self.EN_MARCHA
+
+    @property
+    def atrasada(self):
+        """Sigue en marcha después de su fecha de fin prevista."""
+        return (
+            self.editable
+            and self.fin_previsto is not None
+            and self.fin_previsto < hoy()
+        )
+
+    def clean(self):
+        if (
+            self.inicio_previsto
+            and self.fin_previsto
+            and self.fin_previsto < self.inicio_previsto
+        ):
+            raise ValidationError(
+                {"fin_previsto": "El fin previsto no puede ser anterior al inicio."}
+            )
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding or self.numero:
+            return super().save(*args, **kwargs)
+        using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+        with _numerar(self, generar_numero_orden, using):
+            super().save(*args, **kwargs)
+
+
+class LineaOrden(models.Model):
+    orden = models.ForeignKey(
+        OrdenTrabajo, on_delete=models.CASCADE, related_name="lineas"
+    )
+    descripcion = models.TextField("descripción")
+    cantidad = models.DecimalField(max_digits=10, decimal_places=2)
+    unidad = models.CharField(max_length=12, blank=True)
+
+    class Meta:
+        verbose_name = "trabajo"
+        verbose_name_plural = "trabajos"
+        ordering = ["id"]
+
+    def __str__(self):
+        return self.descripcion[:60]

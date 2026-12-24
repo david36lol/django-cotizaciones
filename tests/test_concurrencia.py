@@ -11,9 +11,9 @@ from django.db.models.query import QuerySet
 from django.test import TransactionTestCase
 
 from cotizaciones.excepciones import CotizacionError
-from cotizaciones.models import Cotizacion, Emisor
+from cotizaciones.models import Cotizacion, Emisor, OrdenTrabajo
 from cotizaciones.numeracion import hoy
-from cotizaciones.servicios import cambiar_estado, crear_cotizacion
+from cotizaciones.servicios import cambiar_estado, crear_cotizacion, crear_orden
 from cotizaciones.signals import estado_cambiado
 
 LINEAS = [{"descripcion": "Servicio", "precio_unitario": "50.00"}]
@@ -125,3 +125,52 @@ class ConcurrenciaTests(TransactionTestCase):
             with self.assertRaises(CotizacionError):
                 futuro.result(timeout=10)
         self.assertEqual(avisos, ["aprobada"])
+
+    def orden(self):
+        return crear_orden(Cotizacion.objects.get())
+
+    def anular(self):
+        return cambiar_estado(Cotizacion.objects.get(), "anulada", motivo="x")
+
+    def test_orden_y_otra_operacion_a_la_vez_solo_vale_la_primera(self):
+        casos = [
+            (self.orden, self.orden),
+            (self.orden, self.anular),
+            (self.anular, self.orden),
+        ]
+        for primera, segunda in casos:
+            with self.subTest(primera=primera.__name__, segunda=segunda.__name__):
+                OrdenTrabajo.objects.all().delete()
+                Cotizacion.objects.all().delete()
+                crear(self.emisor.pk)
+                cambiar_estado(Cotizacion.objects.get(), "aprobada")
+                with ThreadPoolExecutor(1) as hilos:
+                    with transaction.atomic():
+                        primera()
+                        futuro = hilos.submit(en_hilo, segunda)
+                        esperar_bloqueo()
+                    with self.assertRaises(CotizacionError):
+                        futuro.result(timeout=10)
+                ordenes = OrdenTrabajo.objects.count()
+                self.assertEqual(ordenes, 1 if primera == self.orden else 0)
+
+    def test_ordenes_a_la_vez_sin_numeros_repetidos(self):
+        for _ in range(HILOS):
+            crear(self.emisor.pk)
+        for cotizacion in Cotizacion.objects.all():
+            cambiar_estado(cotizacion, "aprobada")
+        salida = Barrier(HILOS, timeout=10)
+
+        def crear_una(pk):
+            cotizacion = Cotizacion.objects.get(pk=pk)
+            salida.wait()
+            return crear_orden(cotizacion).numero
+
+        with ThreadPoolExecutor(HILOS) as hilos:
+            futuros = [
+                hilos.submit(en_hilo, crear_una, pk)
+                for pk in Cotizacion.objects.values_list("pk", flat=True)
+            ]
+            numeros = sorted(f.result(timeout=30) for f in futuros)
+        esperados = [f"OT-{n:04d}-{self.anio}" for n in range(1, HILOS + 1)]
+        self.assertEqual(numeros, esperados)

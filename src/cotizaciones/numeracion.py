@@ -12,30 +12,47 @@ def hoy():
 
 def generar_numero(emisor, using=None):
     """
-    Siguiente número del emisor (``COT-0001-2026``). Vuelve a 1 cada año.
+    Siguiente número de cotización (``COT-0001-2026``). Vuelve a 1 cada año.
 
     Bloquea la fila del emisor para que dos cotizaciones simultáneas no reciban el
     mismo número. Llámala en la misma transacción que guarda la cotización: si esa
     transacción falla, el número queda libre.
     """
-    from .models import Cotizacion, Emisor
+    from .models import Cotizacion
 
+    return _siguiente(emisor, Cotizacion, "prefijo", "correlativo", using)
+
+
+def generar_numero_orden(emisor, using=None):
+    """Igual que ``generar_numero``, para órdenes de trabajo (``OT-0001-2026``)."""
+    from .models import OrdenTrabajo
+
+    return _siguiente(emisor, OrdenTrabajo, "prefijo_orden", "correlativo_orden", using)
+
+
+def _siguiente(emisor, modelo, campo_prefijo, campo, using):
+    from .models import Emisor
+
+    campo_anio = f"{campo}_anio"
     emisores = Emisor.objects.using(using) if using else Emisor.objects
     using = emisores.db
     if not transaction.get_connection(using).in_atomic_block:
         raise transaction.TransactionManagementError(
-            "generar_numero() debe llamarse dentro de transaction.atomic()."
+            "La numeración debe generarse dentro de transaction.atomic()."
         )
     actual = emisores.select_for_update().get(pk=emisor.pk)
     anio = hoy().year
-    correlativo = actual.correlativo if actual.correlativo_anio in (None, anio) else 1
-    usados = Cotizacion.objects.using(using).filter(emisor_id=actual.pk)
+    mismo_anio = getattr(actual, campo_anio) in (None, anio)
+    correlativo = getattr(actual, campo) if mismo_anio else 1
+    prefijo = getattr(actual, campo_prefijo)
+    usados = modelo.objects.using(using).filter(emisor_id=actual.pk)
     while True:
-        numero = f"{actual.prefijo}-{correlativo:04d}-{anio}"
+        numero = f"{prefijo}-{correlativo:04d}-{anio}"
         if not usados.filter(numero=numero).exists():
             break
         correlativo += 1
-    actual.correlativo = emisor.correlativo = correlativo + 1
-    actual.correlativo_anio = emisor.correlativo_anio = anio
-    actual.save(using=using, update_fields=["correlativo", "correlativo_anio"])
+    for objeto in (actual, emisor):
+        setattr(objeto, campo, correlativo + 1)
+        setattr(objeto, campo_anio, anio)
+    actual.save(using=using, update_fields=[campo, campo_anio])
     return numero
