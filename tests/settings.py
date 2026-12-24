@@ -1,8 +1,18 @@
+import os
+
 SECRET_KEY = "solo-para-tests"
 USE_TZ = True
 TIME_ZONE = "America/Lima"
 ROOT_URLCONF = "tests.urls"
 DATABASES = {"default": {"ENGINE": "django.db.backends.sqlite3", "NAME": ":memory:"}}
+if os.environ.get("TEST_DB") == "postgresql":
+    DATABASES["default"] = {
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": "postgres",
+        "USER": "postgres",
+        "PASSWORD": os.environ.get("PGPASSWORD", ""),
+        "HOST": os.environ.get("PGHOST", "localhost"),
+    }
 INSTALLED_APPS = [
     "django.contrib.admin",
     "django.contrib.auth",

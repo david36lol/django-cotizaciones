@@ -9,9 +9,8 @@ Cotizaciones (presupuestos) para proyectos Django, en español.
 - **Admin listo para usar** y un documento A4 que se imprime o se guarda como PDF.
 - **Cuatro plantillas**, tres de ellas formales, con logo, color y firmas.
 
-> Versión inicial (0.1). Probada con SQLite en Django 5.2, 6.0 y 6.1.
-> La numeración usa bloqueo de filas para PostgreSQL y MySQL, pero todavía no se ha
-> probado con peticiones simultáneas en esas bases.
+> Versión inicial (0.1). Probada con SQLite y PostgreSQL en Django 5.2, 6.0 y 6.1, también
+> con peticiones simultáneas en PostgreSQL. No se ha probado en MySQL ni MariaDB.
 
 ## Instalación
 
@@ -156,6 +155,9 @@ No emite facturas electrónicas, no registra pagos y no envía correos.
 pip install -e .
 python -m django test tests --settings=tests.settings --pythonpath=.
 ```
+
+Las pruebas de concurrencia se omiten en SQLite. Para ejecutarlas, instala `psycopg[binary]` y
+define `TEST_DB=postgresql`, `PGHOST` y `PGPASSWORD`.
 
 ## Licencia
 
